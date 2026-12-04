@@ -1,3 +1,7 @@
+# Dependabot: PRs بتحديثات المكتبات. محدش بيتعمله merge لوحده، والـ CI لازم يعدّي الأول.
+# المكتبات اللي لازم تتحدّث مع بعض في group واحد (react + react-dom، وvite + plugins بتاعته)،
+# وإلا كل PR بيفشل لوحده (نسخة جديدة من واحدة مع القديمة من التانية).
+# الإصدارات الكبيرة (major) بتتراجع بإيدك مع RELEASE-CHECKLIST.md قبل الـ merge.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -5,6 +9,10 @@ updates:
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
     groups:
+      react:
+        patterns: [react, react-dom]
+      vite:
+        patterns: [vite, "@vitejs/*", vite-plugin-pwa]
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
