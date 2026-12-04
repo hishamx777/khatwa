@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { changePassword, exportBackup, login } from '../lib/db.js';
 import { MIN_PASSWORD, ITERATIONS } from '../lib/crypto.js';
 import { downloadBackup } from '../lib/download.js';
-import { IDLE_OPTIONS, HIDDEN_OPTIONS, DEFAULT_SETTINGS } from '../lib/model.js';
+import { IDLE_OPTIONS, HIDDEN_OPTIONS, DEFAULT_SETTINGS, archiveActive } from '../lib/model.js';
+import { PALETTES } from '../lib/theme.js';
 import { haptic, toast } from '../lib/fx.js';
 import { ownerGuard } from '../lib/session.js';
 import { Icon } from '../components/Icon.jsx';
@@ -11,7 +12,7 @@ export default function Settings({ data, update, session, setSession, lock, save
   const [oldPw, setOld] = useState(''), [pw, setPw] = useState(''), [pw2, setPw2] = useState('');
   const [busy, setBusy] = useState(false);
   const HIDDEN_LABEL = { 0: 'فوراً', 30: '30 ث', 60: 'دقيقة', 300: '5 د', '-1': 'متقفلش' };
-  const [del, setDel] = useState(''), [newPlan, setNewPlan] = useState(false);
+  const [del, setDel] = useState('');
   const [upPw, setUpPw] = useState(''), [upBusy, setUpBusy] = useState(false);
 
   // ترقية تشفير الحسابات القديمة (310k → 600k): بنفس الباسورد، وبموافقة صريحة منك.
@@ -29,6 +30,9 @@ export default function Settings({ data, update, session, setSession, lock, save
 
   const st = data?.settings || DEFAULT_SETTINGS;
   const setSt = patch => update(d => ({ ...d, settings: { ...(d.settings || DEFAULT_SETTINGS), ...patch } }));
+  const th = st.theme || DEFAULT_SETTINGS.theme;
+  const setTh = patch => update(d => { const s0 = d.settings || DEFAULT_SETTINGS; return { ...d, settings: { ...s0, theme: { ...(s0.theme || DEFAULT_SETTINGS.theme), ...patch } } }; });
+  const MODES = [['light', 'فاتح'], ['dark', 'غامق'], ['auto', 'زي الموبايل']];
 
   // النسخة بتتعمل من اللي متكتب على الجهاز، فلازم كل التعديلات تتحفظ الأول.
   // لو الحفظ فشل، مبنطلّعش نسخة ناقصة: بنقول، والشريط اللي فوق فيه "نزّل نسخة فيها التعديلات".
@@ -71,6 +75,23 @@ export default function Settings({ data, update, session, setSession, lock, save
       )}
 
       <section className="card" style={{ '--i': 0 }}>
+        <h2>الألوان</h2>
+        <p className="f">اللون الأساسي</p>
+        <div className="chips">{Object.entries(PALETTES).map(([id, p]) => {
+          const on = !th.accent && th.palette === id;
+          return <button key={id} className={on ? 'on' : ''} aria-pressed={on} onClick={() => setTh({ palette: id, accent: '' })}><span className="swatch" style={{ background: p.g }} />{p.name}</button>;
+        })}</div>
+        <div className="colorpick">
+          <label className="f" htmlFor="acc">أو اختار لون بنفسك</label>
+          <input id="acc" type="color" value={th.accent || PALETTES[th.palette].g} onChange={e => setTh({ accent: e.target.value.toLowerCase() })} />
+          {th.accent && <button className="sb" onClick={() => setTh({ accent: '' })}>رجّع اللون الجاهز</button>}
+        </div>
+        <p className="f">الوضع</p>
+        <div className="chips">{MODES.map(([id, l]) => <button key={id} className={th.mode === id ? 'on' : ''} aria-pressed={th.mode === id} onClick={() => setTh({ mode: id })}>{l}</button>)}</div>
+        <p className="small">النص فوق اللون بيتظبط لوحده (أبيض أو غامق) عشان يفضل مقروء مهما اخترت.</p>
+      </section>
+
+      <section className="card" style={{ '--i': 0 }}>
         <h2>القفل التلقائي</h2>
         <p className="f">يتقفل بعد كام دقيقة من غير استخدام</p>
         <div className="chips">{IDLE_OPTIONS.map(m => <button key={m} className={st.idleMinutes === m ? 'on' : ''} aria-pressed={st.idleMinutes === m} onClick={() => setSt({ idleMinutes: m })}>{m} د</button>)}</div>
@@ -99,8 +120,8 @@ export default function Settings({ data, update, session, setSession, lock, save
 
       <section className="card" style={{ '--i': 2 }}>
         <h2>خطة جديدة</h2>
-        <p className="small">بتمسح الخطة الحالية بأسابيعها وساعاتها، والعادات والبطاقات بتفضل. نزّل نسخة الأول.</p>
-        <div className="row"><button className="sb danger" onClick={() => { if (!newPlan) { setNewPlan(true); setTimeout(() => setNewPlan(false), 3000); return; } update(d => ({ ...d, plan: null, days: {} })); }}>{newPlan ? 'دوس تاني للتأكيد' : 'ابدأ خطة جديدة'}</button></div>
+        <p className="small">الخطة الحالية مش بتتمسح: بتتشال بساعاتها في «خططك» في صفحة الخطة، وترجعلها وقت ما تحب.</p>
+        <div className="row"><button className="sb" onClick={() => update(d => archiveActive(d))}>ابدأ خطة جديدة</button></div>
       </section>
 
       <section className="card" style={{ '--i': 3 }}>

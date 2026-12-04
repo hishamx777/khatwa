@@ -9,21 +9,30 @@ export const emptyWeek = () => ({ phase: '', theory: '', practice: '', deliver: 
 
 // القفل التلقائي: idleMinutes = بعد كام دقيقة من غير استخدام،
 // hiddenSeconds = بعد كام ثانية في الخلفية (0 = فوراً، -1 = متقفلش بسبب الخلفية)
-export const DEFAULT_SETTINGS = { idleMinutes: 5, hiddenSeconds: 60 };
+export const DEFAULT_SETTINGS = { idleMinutes: 5, hiddenSeconds: 60, theme: { palette: 'green', mode: 'light', accent: '' } };
 export const IDLE_OPTIONS = [1, 2, 5, 10, 15, 30];
 export const HIDDEN_OPTIONS = [0, 30, 60, 300, -1];
+
+// الألوان: palette جاهزة (أو accent بلون حر)، وmode فاتح/غامق/زي الجهاز. القيم الفعلية في lib/theme.js
+export const PALETTE_IDS = ['green', 'blue', 'purple', 'teal', 'orange', 'pink', 'indigo', 'slate'];
+export const THEME_MODES = ['light', 'dark', 'auto'];
+const HEX = /^#[0-9a-f]{6}$/i;
+
+// أيقونات العادات (الرسم في components/Icon.jsx)
+export const HABIT_ICONS = ['book', 'run', 'drop', 'dumbbell', 'moon', 'heart', 'pen', 'code', 'music', 'apple', 'bike', 'leaf', 'brain', 'star', 'clock', 'target', 'mosque', 'smile', 'walk', 'headphones'];
 
 export function newData({ title, start, weeksCount, template, restDays, minHours, tracks }) {
   const weeks = template === 'ai' ? AI_WEEKS.map(w => ({ ...w })) : Array.from({ length: weeksCount }, emptyWeek);
   return {
     version: 1,
-    plan: { title, start, restDays, minHours, tracks, weeks },
-    days: {},               // 'yyyy-mm-dd' → { tracks: {id: hours}, habits: {id: value}, learned, unclear }
-    habits: [],             // { id, name, type: check|count|minutes, target, days: [0..6] }
+    plan: { id: 'p' + uid(), title, start, restDays, minHours, tracks, weeks },
+    plans: [],              // الخطط التانية (مش الحالية)، كل واحدة بساعاتها في log: date → {trackId: hours}
+    days: {},               // 'yyyy-mm-dd' → { tracks: {id: hours} للخطة الحالية, habits: {id: value}, learned, unclear, journal }
+    habits: [],             // { id, name, icon, type: check|count|minutes, target, days: [0..6] }
     cards: template === 'ai' ? AI_CARDS.map(c => ({ ...c })) : [],
     rc: {},                 // مراجعة البطاقات: id → { box, next, last, grade }
     daily: {},              // date → [ids] بطاقات اليوم
-    settings: { ...DEFAULT_SETTINGS }
+    settings: { ...DEFAULT_SETTINGS, theme: { ...DEFAULT_SETTINGS.theme } }
   };
 }
 
@@ -33,7 +42,35 @@ export const dayKeyAt = (plan, i) => addDays(plan.start, i);
 export const isRest = (plan, k) => plan.restDays.includes(parseKey(k).getDay());
 export const weekOf = (plan, k) => Math.floor(dayIndex(plan, k) / 7);   // من 0
 
-export const dayRec = (data, k) => data.days[k] || { tracks: {}, habits: {}, learned: '', unclear: '' };
+export const dayRec = (data, k) => data.days[k] || { tracks: {}, habits: {}, learned: '', unclear: '', journal: '' };
+
+// ===== الخطط =====
+// الخطة الحالية في data.plan وساعاتها في days[].tracks (زي الأول بالظبط). الخطط التانية في data.plans،
+// وكل واحدة شايلة ساعاتها في log. التبديل بيحفظ ساعات الحالية في log بتاعها ويرجّع ساعات اللي اخترتها.
+// العادات والمذكرات و"اتعلمت/مفهمتش" مش تبع خطة: بيفضلوا زي ما هما.
+export function archiveActive(d) {
+  if (!d.plan) return d;
+  const log = {}, days = {};
+  for (const k of Object.keys(d.days)) {
+    const r = d.days[k], t = r.tracks || {};
+    if (Object.values(t).some(v => +v > 0)) log[k] = { ...t };
+    days[k] = { ...r, tracks: {} };
+  }
+  return { ...d, plan: null, plans: [...(d.plans || []), { ...d.plan, log }], days };
+}
+export function activatePlan(d, id) {
+  const a = archiveActive(d);
+  const target = a.plans.find(p => p.id === id);
+  if (!target) return d;
+  const { log, ...plan } = target;
+  const days = { ...a.days };
+  for (const k of Object.keys(log || {})) days[k] = { ...dayRec(a, k), tracks: { ...log[k] } };
+  return { ...a, plan, plans: a.plans.filter(p => p.id !== id), days };
+}
+export function deletePlan(d, id) {
+  return { ...d, plans: (d.plans || []).filter(p => p.id !== id) };
+}
+export const planHours = p => Object.values(p.log || {}).reduce((s, t) => s + Object.values(t).reduce((a, v) => a + (+v || 0), 0), 0);
 export const dayHours = (data, k) => Object.values(dayRec(data, k).tracks || {}).reduce((s, v) => s + (+v || 0), 0);
 export const goalHours = plan => plan.tracks.reduce((s, t) => s + (+t.goal || 0), 0);
 
@@ -102,12 +139,14 @@ const num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const own = o => Object.keys(o).filter(k => k !== '__proto__' && k !== 'constructor' && k !== 'prototype');
 
-function normPlan(p) {
+function normPlan(p, fallbackId = 'main') {
   p = obj(p);
   if (!p || !Array.isArray(p.weeks) || !DATE.test(p.start)) return null;
+  const id = typeof p.id === 'string' && /^[a-z0-9]{1,24}$/i.test(p.id) ? p.id : fallbackId;
   const tracks = (Array.isArray(p.tracks) ? p.tracks : []).map(obj).filter(Boolean)
     .map(t => ({ id: str(t.id) || uid(), name: str(t.name) || 'وقت', goal: num(t.goal, 0, 24, 1) }));
   return {
+    id,
     title: str(p.title) || 'خطتي',
     start: p.start,
     restDays: (Array.isArray(p.restDays) ? p.restDays : []).filter(d => Number.isInteger(d) && d >= 0 && d <= 6),
@@ -117,6 +156,15 @@ function normPlan(p) {
       w = obj(w) || {};
       return { phase: str(w.phase), theory: str(w.theory), practice: str(w.practice), deliver: str(w.deliver), source: str(w.source), question: str(w.question), note: str(w.note), status: STATUSES.includes(w.status) ? w.status : 'لسه' };
     })
+  };
+}
+
+function normTheme(t) {
+  t = obj(t) || {};
+  return {
+    palette: PALETTE_IDS.includes(t.palette) ? t.palette : 'green',
+    mode: THEME_MODES.includes(t.mode) ? t.mode : 'light',
+    accent: typeof t.accent === 'string' && HEX.test(t.accent) ? t.accent.toLowerCase() : ''
   };
 }
 
@@ -130,10 +178,11 @@ export function normalizeData(d) {
     const tracks = {}, habits = {};
     for (const t of own(obj(r.tracks) || {})) tracks[t] = num(r.tracks[t], 0, 24, 0);
     for (const h of own(obj(r.habits) || {})) { const v = r.habits[h]; habits[h] = typeof v === 'boolean' ? v : num(v, 0, 100000, 0); }
-    days[k] = { tracks, habits, learned: str(r.learned), unclear: str(r.unclear) };
+    days[k] = { tracks, habits, learned: str(r.learned), unclear: str(r.unclear), journal: str(r.journal) };
   }
   const habits = (Array.isArray(d.habits) ? d.habits : []).map(obj).filter(Boolean).map(h => ({
     id: str(h.id) || uid(), name: str(h.name) || 'عادة',
+    icon: HABIT_ICONS.includes(h.icon) ? h.icon : '',
     type: ['check', 'count', 'minutes'].includes(h.type) ? h.type : 'check',
     target: num(h.target, 1, 100000, 1),
     days: (Array.isArray(h.days) ? h.days : [0, 1, 2, 3, 4, 5, 6]).filter(x => Number.isInteger(x) && x >= 0 && x <= 6)
@@ -151,7 +200,23 @@ export function normalizeData(d) {
   const st = obj(d.settings) || {};
   const settings = {
     idleMinutes: IDLE_OPTIONS.includes(st.idleMinutes) ? st.idleMinutes : DEFAULT_SETTINGS.idleMinutes,
-    hiddenSeconds: HIDDEN_OPTIONS.includes(st.hiddenSeconds) ? st.hiddenSeconds : DEFAULT_SETTINGS.hiddenSeconds
+    hiddenSeconds: HIDDEN_OPTIONS.includes(st.hiddenSeconds) ? st.hiddenSeconds : DEFAULT_SETTINGS.hiddenSeconds,
+    theme: normTheme(st.theme)
   };
-  return { version: 1, plan: normPlan(d.plan), days, habits, cards, rc, daily, settings };
+  const plan = normPlan(d.plan);
+  // الخطط التانية: ids مش بتتكرر (ولا مع الحالية)، والـ log بنفس قواعد الساعات
+  const seen = new Set(plan ? [plan.id] : []), plans = [];
+  (Array.isArray(d.plans) ? d.plans : []).forEach((raw, i) => {
+    let p = normPlan(raw, 'a' + i); if (!p) return;
+    if (seen.has(p.id)) p = { ...p, id: 'a' + i + uid() };
+    seen.add(p.id);
+    const log = {}, L = obj(obj(raw).log) || {};
+    for (const k of own(L)) {
+      if (!DATE.test(k)) continue;
+      const t = {}; for (const tid of own(obj(L[k]) || {})) t[tid] = num(L[k][tid], 0, 24, 0);
+      log[k] = t;
+    }
+    plans.push({ ...p, log });
+  });
+  return { version: 1, plan, plans, days, habits, cards, rc, daily, settings };
 }

@@ -32,6 +32,8 @@ python tests/e2e/security_e2e.py        # accounts, encryption at rest, tabs, de
 python tests/e2e/lock_pwa_e2e.py        # auto-lock, background lock, corrupted data, offline
 python tests/e2e/tabs_upgrade_e2e.py    # stolen tab lock, legacy encryption upgrade (needs old build below)
 python tests/e2e/save_failure_e2e.py    # quota/abort on save, retry, lock & auto-lock during failure, backup, refresh
+python tests/e2e/multitab_e2e.py        # two tabs: stolen lock during a save, fencing, handovers, replace restore
+python tests/e2e/features_e2e.py        # colors (palettes, dark, free color), habit icons, journal + search, multiple plans
 ```
 
 Old builds for the compatibility tests:
@@ -68,4 +70,4 @@ npm run build                           # rebuild the real dist afterwards
 
 ## Rollback
 - Every hardening round has a git tag: `pre-security-audit` (v1.0 original), `pre-hardening-2` (after round 1), and the release tags `v1.2.0` and `v1.2.1` (data-integrity patch). `git revert` the release commit, or redeploy an earlier tag.
-- The storage format is unchanged since v1.0 (schema 1), so older builds can read data written by newer ones. Accounts upgraded to 600k iterations stay readable, because every version reads the stored `iter`.
+- **v1.3 raised the storage schema to 2** (multiple plans, journal, habit icons, colors). After v1.3 has written once, an older build (v1.2.x) can still open and read the data but refuses to save ("refresh" message), so it can never drop the new fields. To go back for real, restore a backup made before v1.3 into the older build. Accounts upgraded to 600k iterations stay readable, because every version reads the stored `iter`.

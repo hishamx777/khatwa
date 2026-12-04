@@ -6,7 +6,7 @@ import { TracksEditor, DayChips } from './Plan.jsx';
 // أقرب سبت جاي (أو النهارده لو سبت)
 const nextSaturday = () => { const k = todayKey(), d = parseKey(k).getDay(); return addDays(k, (6 - d + 7) % 7); };
 
-export default function Setup({ name, onDone, onLock }) {
+export default function Setup({ name, onDone, onLock, onCancel, cancelTitle }) {
   const [template, setTemplate] = useState('ai');
   const [title, setTitle] = useState('خطة الـ AI · 16 أسبوع');
   const [start, setStart] = useState(nextSaturday());
@@ -19,7 +19,7 @@ export default function Setup({ name, onDone, onLock }) {
 
   return (
     <div className="wrap setup">
-      <header className="head"><div><h1>أهلاً {name}</h1><p className="sub">يلا نعمل خطتك. كل حاجة هنا تقدر تغيّرها بعدين.</p></div><button className="sb" onClick={onLock}>خروج</button></header>
+      <header className="head"><div><h1>أهلاً {name}</h1><p className="sub">{onCancel ? 'خطة جديدة. خطتك اللي فاتت متشالة بساعاتها.' : 'يلا نعمل خطتك. كل حاجة هنا تقدر تغيّرها بعدين.'}</p></div>{onCancel ? <button className="sb" onClick={onCancel}>رجوع لـ «{cancelTitle}»</button> : <button className="sb" onClick={onLock}>خروج</button>}</header>
 
       <section className="card">
         <h2>تبدأ بإيه؟</h2>

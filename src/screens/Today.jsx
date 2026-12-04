@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { label, todayKey, fmt, short, DAY_NAMES, addDays, parseKey } from '../lib/dates.js';
 import { stats, dayRec, dayHours, goalHours, planDays, dayIndex, dayKeyAt, isRest, weekOf, habitActiveOn, habitDone, STATUSES } from '../lib/model.js';
 import { confetti, haptic, toast } from '../lib/fx.js';
+import { Icon } from '../components/Icon.jsx';
 
 function useCount(value, dec = 0) {
   const [v, setV] = useState(value); const from = useRef(value);
@@ -132,11 +133,11 @@ export default function Today({ data, update, go }) {
           <div className="habits">
             {habits.map(hb => {
               const v = rec.habits?.[hb.id], done = habitDone(hb, v);
-              if (hb.type === 'check') return <button key={hb.id} className={'hb' + (done ? ' done' : '')} aria-pressed={done} onClick={() => setHabit(hb, !v)}><span className="box">{done ? '✓' : ''}</span>{hb.name}</button>;
+              if (hb.type === 'check') return <button key={hb.id} className={'hb' + (done ? ' done' : '')} aria-pressed={done} onClick={() => setHabit(hb, !v)}><span className="box">{done ? '✓' : ''}</span>{hb.icon && <span className="hic"><Icon name={hb.icon} size={18} /></span>}{hb.name}</button>;
               const stepBy = hb.type === 'minutes' ? 5 : 1, n = +v || 0;
               return (
                 <div key={hb.id} className={'hb row2' + (done ? ' done' : '')}>
-                  <span className="nm">{hb.name}<small>{n} من {hb.target}{hb.type === 'minutes' ? ' دقيقة' : ''}</small></span>
+                  <span className="nm"><span>{hb.icon && <span className="hic"><Icon name={hb.icon} size={18} /></span>}{hb.name}</span><small>{n} من {hb.target}{hb.type === 'minutes' ? ' دقيقة' : ''}</small></span>
                   <span className="mini"><button aria-label="قلّل" onClick={() => setHabit(hb, Math.max(0, n - stepBy))}>−</button><button aria-label="زوّد" className="plus" onClick={() => setHabit(hb, n + stepBy)}>+</button></span>
                 </div>
               );
@@ -151,18 +152,24 @@ export default function Today({ data, update, go }) {
         <textarea id="tQ" key={'q' + k} defaultValue={rec.unclear} placeholder="دي هتبقى مراجعتك" onChange={e => setRec({ unclear: e.target.value })} />
       </section>
 
-      <section className="card" style={{ '--i': 2 }}>
+      <section className="card journal" style={{ '--i': 2 }}>
+        <div className="jhead"><h2>مذكرة {sel === ti ? 'النهارده' : 'اليوم ده'}</h2><button className="link" onClick={() => go('journal')}><Icon name="journal" size={18} /> كل المذكرات</button></div>
+        <label className="sr" htmlFor="tJ">مذكرة {label(k)}</label>
+        <textarea id="tJ" className="jtext" key={'j' + k} defaultValue={rec.journal} placeholder="اكتب اللي حصل النهارده، اللي حسيته، أي حاجة عايز تفتكرها…" onChange={e => setRec({ journal: e.target.value })} />
+      </section>
+
+      <section className="card" style={{ '--i': 3 }}>
         <h2>إنجازك يوم بيوم</h2>
         <Heatmap data={data} sel={sel} onPick={pickDay} />
         <div className="legend">
           <span className="sw">أقل <i style={{ background: 'var(--g1)' }} /><i style={{ background: 'var(--g2)' }} /><i style={{ background: 'var(--g3)' }} /><i style={{ background: 'var(--g)' }} /> أكتر</span>
           <span><i className="dot" /> راحة</span>
-          <span><i style={{ background: '#fff', boxShadow: '0 0 0 2px var(--b)' }} /> النهارده</span>
+          <span><i style={{ background: 'var(--card)', boxShadow: '0 0 0 2px var(--b)' }} /> النهارده</span>
         </div>
       </section>
 
       {week && (
-        <section className="card plan" style={{ '--i': 3 }}>
+        <section className="card plan" style={{ '--i': 4 }}>
           <h2>الأسبوع {wi + 1} · من {short(addDays(plan.start, wi * 7))}</h2>
           {week.phase && <span className="phase">{week.phase}</span>}
           <dl>

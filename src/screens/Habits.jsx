@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { DAY_NAMES } from '../lib/dates.js';
-import { habitStreak, uid } from '../lib/model.js';
+import { habitStreak, uid, HABIT_ICONS } from '../lib/model.js';
+import { Icon } from '../components/Icon.jsx';
 import { DayChips } from './Plan.jsx';
 import { haptic, toast } from '../lib/fx.js';
 
 const TYPES = [['check', 'خلصت ولا لأ'], ['count', 'عدد (مثلاً كوبايات ميه)'], ['minutes', 'دقايق (مثلاً قراية)']];
 const ALL = [0, 1, 2, 3, 4, 5, 6];
-const blank = () => ({ name: '', type: 'check', target: 1, days: [...ALL] });
+const blank = () => ({ name: '', icon: '', type: 'check', target: 1, days: [...ALL] });
 
 export default function Habits({ data, update }) {
   const [form, setForm] = useState(blank());
@@ -32,6 +33,11 @@ export default function Habits({ data, update }) {
         <form onSubmit={save}>
           <label className="f" htmlFor="hn">الاسم</label>
           <input id="hn" className="in" placeholder="مثلاً: رياضة 20 دقيقة" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+          <p className="f">الأيقونة</p>
+          <div className="icons" role="radiogroup" aria-label="أيقونة العادة">
+            <button type="button" role="radio" aria-checked={!form.icon} aria-label="من غير أيقونة" className={!form.icon ? 'on' : ''} onClick={() => setForm({ ...form, icon: '' })}>—</button>
+            {HABIT_ICONS.map(ic => <button type="button" role="radio" key={ic} aria-checked={form.icon === ic} aria-label={ic} className={form.icon === ic ? 'on' : ''} onClick={() => setForm({ ...form, icon: ic })}><Icon name={ic} size={20} /></button>)}
+          </div>
           <p className="f">نوعها</p>
           <div className="chips">{TYPES.map(([id, l]) => <button type="button" key={id} className={form.type === id ? 'on' : ''} aria-pressed={form.type === id} onClick={() => setForm({ ...form, type: id })}>{l}</button>)}</div>
           {form.type !== 'check' && (<>
@@ -52,10 +58,10 @@ export default function Habits({ data, update }) {
             const s = habitStreak(data, h);
             return (
               <li key={h.id}>
-                <div><b>{h.name}</b><small>{TYPES.find(t => t[0] === h.type)[1].split(' (')[0]}{h.type !== 'check' ? ` · هدف ${h.target}` : ''} · {h.days.length === 7 ? 'كل يوم' : h.days.map(d => DAY_NAMES[d]).join('، ')}</small></div>
+                <div><b>{h.icon && <span className="hic"><Icon name={h.icon} size={20} /></span>}{h.name}</b><small>{TYPES.find(t => t[0] === h.type)[1].split(' (')[0]}{h.type !== 'check' ? ` · هدف ${h.target}` : ''} · {h.days.length === 7 ? 'كل يوم' : h.days.map(d => DAY_NAMES[d]).join('، ')}</small></div>
                 <span className="streak">{s}{s >= 3 ? ' 🔥' : ''}<small>متتالي</small></span>
                 <div className="row">
-                  <button className="sb" onClick={() => { setEdit(h.id); setForm({ name: h.name, type: h.type, target: h.target, days: h.days }); scrollTo({ top: 0, behavior: 'smooth' }); }}>عدّل</button>
+                  <button className="sb" onClick={() => { setEdit(h.id); setForm({ name: h.name, icon: h.icon || '', type: h.type, target: h.target, days: h.days }); scrollTo({ top: 0, behavior: 'smooth' }); }}>عدّل</button>
                   <button className="sb danger" onClick={() => { if (armed !== h.id) { setArmed(h.id); setTimeout(() => setArmed(null), 3000); return; } update(d => ({ ...d, habits: d.habits.filter(x => x.id !== h.id) })); toast('اتمسحت'); }}>{armed === h.id ? 'دوس تاني للتأكيد' : 'امسح'}</button>
                 </div>
               </li>

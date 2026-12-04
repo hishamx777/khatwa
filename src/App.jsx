@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { saveData, deleteUser, StaleApp, LockLost, backupFromMemory } from './lib/db.js';
 import { decryptJSON } from './lib/crypto.js';
 import { downloadBackup } from './lib/download.js';
-import { normalizeData, DEFAULT_SETTINGS } from './lib/model.js';
+import { applyTheme, resetTheme } from './lib/theme.js';
+import { normalizeData, DEFAULT_SETTINGS, activatePlan } from './lib/model.js';
 import { clearToast, toast } from './lib/fx.js';
 import { acquire, release, onReleaseRequest, onLost, ownerGuard } from './lib/session.js';
 import Auth from './screens/Auth.jsx';
@@ -12,6 +13,7 @@ import Plan from './screens/Plan.jsx';
 import Habits from './screens/Habits.jsx';
 import Review from './screens/Review.jsx';
 import Settings from './screens/Settings.jsx';
+import Journal from './screens/Journal.jsx';
 import { Icon } from './components/Icon.jsx';
 import SaveIssue from './components/SaveIssue.jsx';
 
@@ -122,7 +124,7 @@ export default function App() {
     pending.current = null;
     sessRef.current = null; dataRef.current = null;
     setSession(null); setData(null); setTab('today'); setSaving(''); setIssue(null);
-    clearToast();
+    clearToast(); resetTheme();
     release();
   }, []);
 
@@ -207,6 +209,19 @@ export default function App() {
     toast('اتقفل هنا عشان الحساب اتفتح في مكان تاني');
   }); }, [clearSession]);
 
+  // ===== الألوان =====
+  // بتتطبق بعد الفتح بس، وبترجع للافتراضي مع القفل (شاشة الدخول مبتبيّنش ألوان أي حساب)
+  const theme = data?.settings?.theme;
+  const themeKey = session && theme ? `${theme.palette}|${theme.mode}|${theme.accent}` : '';
+  useEffect(() => {
+    if (!themeKey) return undefined;
+    applyTheme(theme);
+    if (theme.mode !== 'auto' || typeof matchMedia !== 'function') return undefined;
+    const mq = matchMedia('(prefers-color-scheme: dark)'), on = () => applyTheme(theme);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [themeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ===== القفل التلقائي =====
   const settings = data?.settings || DEFAULT_SETTINGS;
   useEffect(() => {
@@ -288,7 +303,10 @@ export default function App() {
 
   // بيتجاهل جلسة جديدة لو الحساب اتقفل في النص (مثلاً تغيير باسورد خلص بعد القفل التلقائي)
   const applySession = s => { if (!sessRef.current || sessRef.current.user.id !== s.user.id) return; sessRef.current = s; setSession(s); };
-  if (!data || !data.plan) return <><SaveIssue failed={saving === 'error'} issue={issue} actions={issueActions} /><Setup name={session.user.name} onLock={() => lock()} onDone={d => update(prev => prev ? { ...d, habits: prev.habits || [], cards: prev.cards?.length ? prev.cards : d.cards, rc: prev.rc || {}, daily: prev.daily || {}, settings: prev.settings || d.settings } : d)} /></>;
+  const lastPlan = data?.plans?.length ? data.plans[data.plans.length - 1] : null;   // لو بتعمل خطة جديدة: ترجع للي فاتت
+  if (!data || !data.plan) return <><SaveIssue failed={saving === 'error'} issue={issue} actions={issueActions} /><Setup name={session.user.name} onLock={() => lock()}
+    onCancel={lastPlan ? () => update(d => activatePlan(d, lastPlan.id)) : null} cancelTitle={lastPlan?.title}
+    onDone={d => update(prev => prev ? { ...prev, plan: d.plan, plans: prev.plans || [], cards: prev.cards?.length ? prev.cards : d.cards } : d)} /></>;
 
   const props = { data, update, session, setSession: applySession, lock: () => lock(), flush, saveAll, exclusive, removeAccount, go: setTab };
   return (
@@ -300,6 +318,7 @@ export default function App() {
         {tab === 'habits' && <Habits {...props} />}
         {tab === 'review' && <Review {...props} />}
         {tab === 'settings' && <Settings {...props} saving={saving} />}
+        {tab === 'journal' && <Journal {...props} />}
       </main>
       <nav className="tabs" aria-label="الأقسام">
         {TABS.map(([id, name, ic]) => (

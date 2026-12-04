@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { DAY_NAMES, short, addDays, todayKey } from '../lib/dates.js';
-import { emptyWeek, STATUSES, uid, dayIndex } from '../lib/model.js';
+import { emptyWeek, STATUSES, uid, dayIndex, archiveActive, activatePlan, deletePlan, planHours, stats } from '../lib/model.js';
+import { fmt } from '../lib/dates.js';
 import { Icon } from '../components/Icon.jsx';
 import { haptic, toast } from '../lib/fx.js';
 
@@ -60,6 +61,32 @@ function WeekEditor({ w, i, start, onChange, onDelete, open }) {
   );
 }
 
+// الخطط: واحدة شغالة، والباقي متشال بساعاته وتقدر ترجعله في أي وقت
+function Plans({ data, update }) {
+  const [armed, setArmed] = useState(null);
+  const others = data.plans || [];
+  const arm = id => { setArmed(id); setTimeout(() => setArmed(a => (a === id ? null : a)), 3000); };
+  return (
+    <section className="card plans" style={{ '--i': 0 }}>
+      <h2>خططك</h2>
+      <ul className="plist">
+        <li className="cur"><div><b>{data.plan.title}</b><small>{data.plan.weeks.length} أسبوع · {fmt(stats(data).hours)} ساعة</small></div><span className="badge">الحالية</span></li>
+        {others.map(p => (
+          <li key={p.id}>
+            <div><b>{p.title}</b><small>{p.weeks.length} أسبوع · {fmt(planHours(p))} ساعة</small></div>
+            <div className="row">
+              <button className="sb" onClick={() => { update(d => activatePlan(d, p.id)); haptic(); toast(`اشتغلت على «${p.title}»`); scrollTo({ top: 0 }); }}>فعّلها</button>
+              <button className="sb danger" onClick={() => { if (armed !== p.id) return arm(p.id); update(d => deletePlan(d, p.id)); setArmed(null); toast('الخطة اتمسحت بساعاتها'); }}>{armed === p.id ? 'دوس تاني للتأكيد' : 'امسح'}</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <button className="link" onClick={() => { update(d => archiveActive(d)); haptic(); }}>+ خطة جديدة</button>
+      <p className="small">الخطة الحالية بتتشال بساعاتها وأسابيعها، وترجعلها وقت ما تحب. العادات والمذكرات واحدة لكل الخطط.</p>
+    </section>
+  );
+}
+
 export default function Plan({ data, update }) {
   const { plan } = data;
   const curW = Math.floor(dayIndex(plan, todayKey()) / 7);
@@ -70,7 +97,9 @@ export default function Plan({ data, update }) {
     <>
       <header className="head"><div><h1>الخطة</h1><p className="sub">{plan.weeks.length} أسبوع · من {short(plan.start)} لحد {short(addDays(plan.start, plan.weeks.length * 7 - 1))}</p></div></header>
 
-      <section className="card" style={{ '--i': 0 }}>
+      <Plans data={data} update={update} />
+
+      <section className="card" style={{ '--i': 1 }}>
         <details>
           <summary className="sumh"><h2>إعدادات الخطة</h2></summary>
           <label className="f" htmlFor="pt">اسم الخطة</label>
@@ -87,7 +116,7 @@ export default function Plan({ data, update }) {
         </details>
       </section>
 
-      <section className="card weeks" style={{ '--i': 1 }}>
+      <section className="card weeks" style={{ '--i': 2 }}>
         <h2>الأسابيع</h2>
         {plan.weeks.map((w, i) => (
           <WeekEditor key={i} w={w} i={i} start={plan.start} open={i === curW} onChange={p => setWeek(i, p)}

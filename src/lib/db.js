@@ -8,7 +8,9 @@ import { deriveKey, encryptJSON, decryptJSON, randomB64, randomId, ITERATIONS, M
 const CHECK = 'khatwa-ok';
 // نسخة شكل التخزين. لو نسخة أحدث من الابليكيشن كتبت رقم أكبر، النسخة القديمة (مثلاً متكاشة
 // في service worker قديم) بترفض تكتب، عشان متبوّظش بيانات متخزنة بشكل مش فاهماه.
-export const SCHEMA = 1;
+// 2 (v1.3): خطط متعددة، ومذكرات، وأيقونات، وألوان. نسخة أقدم كانت هتفتح البيانات وتحفظها من غير الحاجات دي
+// (normalizeData بتاعها مبتعرفهاش)، فبقت ممنوعة تكتب (StaleApp) وتقدر تقرا بس.
+export const SCHEMA = 2;
 export const MAX_BACKUP_BYTES = 5 * 1024 * 1024;   // 5MB: أكبر بكتير من أي بيانات طبيعية
 const MAX_NAME = 40;
 let store = createStore('khatwa-db', 'kv');
@@ -55,7 +57,7 @@ function write(fn, guard) {
         const users = Array.isArray(rq.result) ? rq.result : [];
         result = fn(users, (k, v) => s.put(v, k), k => s.delete(k));
         if (result && result.users) s.put(result.users, 'users');
-        if (!meta) s.put({ schema: SCHEMA }, 'meta');
+        if (!meta || !Number.isInteger(meta.schema) || meta.schema < SCHEMA) s.put({ schema: SCHEMA }, 'meta');
       } catch (e) { failure = e; s.transaction.abort(); }
     };
     rq.onsuccess = next; rm.onsuccess = next; if (ro) ro.onsuccess = next;
