@@ -120,6 +120,7 @@ export default function Auth({ onIn, acquire, release, locked }) {
         <form className="card" onSubmit={doLogin}>
           <h2>أهلاً {who.name}</h2>
           {locked && locked.userId === who.id && REASONS[locked.reason] && <p className="small" role="status">{REASONS[locked.reason]}</p>}
+          {locked && locked.userId === who.id && locked.lost && <p className="small" role="alert">آخر تعديلات متحفظتش، ومقدرتش أشيلها للاسترجاع.</p>}
           {locked && locked.userId === who.id && locked.unsaved && <p className="small" role="alert">آخر تعديلات متحفظتش على الجهاز (الحفظ فشل)، بس متشالة متشفرة. ادخل عشان ترجّعها أو تنزّلها. لو قفلت الصفحة قبلها هتضيع.</p>}
           <label className="f" htmlFor="pw">الباسورد</label>
           <input id="pw" className="in" type="password" autoComplete="current-password" autoFocus value={pw} onChange={e => setPw(e.target.value)} />

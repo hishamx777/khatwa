@@ -29,6 +29,8 @@ const cleanUser = u => ({ id: u.id, name: u.name.trim(), salt: u.salt, iter: u.i
 
 // ===== Errors =====
 export class DataCorrupt extends Error { constructor() { super('بيانات الحساب ده تالفة ومقدرتش تتفتح. البيانات مش هتتمسح، وتقدر ترجّع نسخة احتياطية كحساب جديد.'); this.name = 'DataCorrupt'; } }
+// التاب ده مبقاش صاحب الحساب (تاب تاني أخده، أو النسخة اتبدلت): ممنوع يكتب
+export class LockLost extends Error { constructor() { super('الحساب اتفتح في مكان تاني، فالتعديلات دي متحفظتش هنا'); this.name = 'LockLost'; } }
 export class StaleApp extends Error { constructor() { super('فيه نسخة أحدث من الابليكيشن استخدمت البيانات دي. اعمل refresh للصفحة قبل ما تكمل.'); this.name = 'StaleApp'; } }
 
 // ===== Transactions =====
@@ -36,14 +38,18 @@ export class StaleApp extends Error { constructor() { super('فيه نسخة أ�
 // كده مفيش عمليتين (تابين مثلاً) يقروا نفس القايمة ويكتبوا فوق بعض (lost update)،
 // ومفيش حفظ يعدّي فحص "الحساب موجود" وبعدين الحساب يتمسح قبل ما يكتب.
 // fn بتاخد (users, put, del) وبترجع قايمة users الجديدة أو undefined لو مفيش تغيير فيها.
-function write(fn) {
+// guard (اختياري) = { id, token, isOwner }: fencing. كل تاب بياخد القفل بيكتب token جديد في "owner:<id>"،
+// والكتابة بتترفض جوه نفس الـ transaction لو الـ token المتخزن مش بتاعنا أو القفل المحلي ضاع.
+// كده تاب قديم (متجمّد مثلاً) مستحيل يكتب فوق تعديلات التاب اللي أخد الحساب، مهما كان ترتيب الأحداث.
+function write(fn, guard) {
   return store('readwrite', s => new Promise((resolve, reject) => {
     let result, failure;
-    const rq = s.get('users'), rm = s.get('meta');
+    const rq = s.get('users'), rm = s.get('meta'), ro = guard ? s.get('owner:' + guard.id) : null;
     let n = 0;
     const next = () => {
-      if (++n < 2) return;
+      if (++n < (guard ? 3 : 2)) return;
       try {
+        if (guard && (ro.result !== guard.token || !guard.isOwner())) throw new LockLost();
         const meta = rm.result;
         if (meta && Number.isInteger(meta.schema) && meta.schema > SCHEMA) throw new StaleApp();
         const users = Array.isArray(rq.result) ? rq.result : [];
@@ -52,7 +58,7 @@ function write(fn) {
         if (!meta) s.put({ schema: SCHEMA }, 'meta');
       } catch (e) { failure = e; s.transaction.abort(); }
     };
-    rq.onsuccess = next; rm.onsuccess = next;
+    rq.onsuccess = next; rm.onsuccess = next; if (ro) ro.onsuccess = next;
     s.transaction.oncomplete = () => resolve(result && result.value);
     s.transaction.onabort = () => reject(failure || s.transaction.error || new Error('transaction aborted'));
     s.transaction.onerror = () => {};
@@ -103,16 +109,25 @@ export async function login(user, password, beforeLoad) {
 }
 
 // الحفظ بيرفض لو الحساب اتمسح، عشان حفظ متأخر ميرجّعش بيانات حساب ممسوح
-export async function saveData(user, key, data) {
+export async function saveData(user, key, data, guard) {
+  if (guard === false || guard === null) throw new LockLost();   // الابليكيشن بيبعت guard دايماً؛ undefined للـ tests بس
   const box = await encryptJSON(key, data);
-  // الفحص والكتابة في نفس الـ transaction: مفيش فرصة الحساب يتمسح بينهم
+  // الفحص والكتابة في نفس الـ transaction: مفيش فرصة الحساب يتمسح أو يتاخد بينهم
   await write((users, put) => {
     if (!users.some(u => u?.id === user.id)) throw new Error('الحساب ده مش موجود');
     put('data:' + user.id, box);
-  });
+  }, guard);
 }
 
-export async function changePassword(user, data, newPassword) {
+// التاب اللي أخد قفل الحساب بيسجّل نفسه صاحبه (token جديد). أي token قديم بيبطل فوراً
+export async function claimOwner(userId) {
+  const token = randomId();
+  await write((users, put) => { put('owner:' + userId, token); return { value: token }; });
+  return token;
+}
+
+export async function changePassword(user, data, newPassword, guard) {
+  if (guard === false || guard === null) throw new LockLost();
   const salt = randomB64(16);
   const key = await deriveKey(newPassword, salt, ITERATIONS);
   const updated = { ...user, salt, iter: ITERATIONS, check: await encryptJSON(key, CHECK) };
@@ -122,13 +137,13 @@ export async function changePassword(user, data, newPassword) {
     if (!users.some(u => u?.id === user.id)) throw new Error('الحساب ده مش موجود');
     put('data:' + user.id, box);
     return { users: users.map(u => (u?.id === user.id ? updated : u)) };
-  });
+  }, guard);
   return { user: updated, key };
 }
 
 export async function deleteUser(user) {
   await write((users, put, del) => {
-    del('data:' + user.id);
+    del('data:' + user.id); del('owner:' + user.id);
     return { users: users.filter(u => u?.id !== user.id) };
   });
 }
@@ -175,13 +190,14 @@ export async function importBackup(parsed, mode) {
     return s.slice(0, MAX_NAME);
   };
   const id = randomId();
-  return write((users, put) => {
+  return write((users, put, del) => {
     const valid = users.filter(isUser);
     const existing = valid.find(u => u.name.trim() === parsed.name);
     if (existing && !mode) throw new ImportConflict(parsed.name, copyName(valid));
     const replace = existing && mode === 'replace';
     const user = { id: replace ? existing.id : id, name: existing && mode === 'new' ? copyName(valid) : parsed.name, salt: parsed.salt, iter: parsed.iter, check: parsed.check, created: Date.now() };
     put('data:' + user.id, parsed.data);
+    if (replace) del('owner:' + user.id);   // أي تاب لسه فاتح الحساب القديم ميقدرش يكتب فوق النسخة
     return { users: replace ? users.map(u => (u?.id === user.id ? user : u)) : [...users, user], value: user };
   });
 }

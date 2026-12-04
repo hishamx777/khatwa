@@ -4,6 +4,7 @@ import { MIN_PASSWORD, ITERATIONS } from '../lib/crypto.js';
 import { downloadBackup } from '../lib/download.js';
 import { IDLE_OPTIONS, HIDDEN_OPTIONS, DEFAULT_SETTINGS } from '../lib/model.js';
 import { haptic, toast } from '../lib/fx.js';
+import { ownerGuard } from '../lib/session.js';
 import { Icon } from '../components/Icon.jsx';
 
 export default function Settings({ data, update, session, setSession, lock, saveAll, exclusive, removeAccount, saving }) {
@@ -20,7 +21,7 @@ export default function Settings({ data, update, session, setSession, lock, save
     setUpBusy(true);
     try {
       await login(session.user, upPw);
-      await exclusive(async latest => { setSession(await changePassword(session.user, latest, upPw)); });
+      await exclusive(async latest => { setSession(await changePassword(session.user, latest, upPw, ownerGuard(session.user.id) || false)); });
       toast('اترقّى التشفير ✓'); haptic();
     } catch (x) { toast(x.message || 'حصلت مشكلة'); }
     setUpPw(''); setUpBusy(false);
@@ -45,7 +46,7 @@ export default function Settings({ data, update, session, setSession, lock, save
       await login(session.user, oldPw);                     // نتأكد من القديم الأول
       // جوه طابور الحفظ: مفيش حفظ تاني يتعمل بالمفتاح القديم في النص
       await exclusive(async latest => {
-        const s = await changePassword(session.user, latest, pw);
+        const s = await changePassword(session.user, latest, pw, ownerGuard(session.user.id) || false);
         setSession(s);
       });
       toast('الباسورد اتغيّر ✓'); haptic();

@@ -1,3 +1,6 @@
+# Khatwa CI: أي push أو pull request → audit، واختبارات، وlint (لو موجود)، وbuild
+# الـ actions متثبتة على commit SHA (مش tag) عشان محدش يقدر يغيّر الكود اللي بيشتغل من وراك.
+# Dependabot (.github/dependabot.yml) بيفتح PR لما يطلع إصدار جديد.
 name: Khatwa CI
 
 on:
@@ -17,24 +20,25 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
+      # --ignore-scripts: مفيش package بيشغّل كود وقت التثبيت (esbuild بس عنده script، والـ build شغال من غيره)
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
+
+      - name: Security audit
+        run: npm audit --audit-level=moderate
 
       - name: Run tests
-        run: |
-          if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then
-            npm test
-          else
-            echo "::warning::No test script found. Unit tests were not run."
-          fi
+        run: npm test
 
       - name: Run lint
         run: |
@@ -43,9 +47,6 @@ jobs:
           else
             echo "::notice::No lint script found. Lint was skipped."
           fi
-
-      - name: Security audit
-        run: npm audit --audit-level=high
 
       - name: Production build
         run: npm run build

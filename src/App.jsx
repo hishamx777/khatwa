@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { saveData, deleteUser, StaleApp, backupFromMemory } from './lib/db.js';
+import { saveData, deleteUser, StaleApp, LockLost, backupFromMemory } from './lib/db.js';
 import { decryptJSON } from './lib/crypto.js';
 import { downloadBackup } from './lib/download.js';
 import { normalizeData, DEFAULT_SETTINGS } from './lib/model.js';
 import { clearToast, toast } from './lib/fx.js';
-import { acquire, release, onReleaseRequest, onLost, holds } from './lib/session.js';
+import { acquire, release, onReleaseRequest, onLost, ownerGuard } from './lib/session.js';
 import Auth from './screens/Auth.jsx';
 import Setup from './screens/Setup.jsx';
 import Today from './screens/Today.jsx';
@@ -35,6 +35,7 @@ export default function App() {
   const inflight = useRef(0);                      // حفظات شغالة دلوقتي
   const locking = useRef(null);                    // قفل شغال (عشان الـ idle والخلفية ميقفلوش مرتين في نفس الوقت)
   const held = useRef(null);                       // { userId, file }: تعديلات متحفظتش وقت القفل، متشفرة، في الذاكرة بس
+  const orphan = useRef(null);                     // { userId, d }: نسخة متكتبتش والجلسة كانت اتقفلت خلاص (onLost بيلمها)
   const [issue, setIssue] = useState(null);        // { lockBlocked } أو { recovered, file, data }
   sessRef.current = session;
   dataRef.current = data;
@@ -50,16 +51,25 @@ export default function App() {
     if (!s0 || !d) return chain.current;
     pending.current = null;
     inflight.current++;
+    // نسخة متكتبتش: لو الجلسة لسه مفتوحة ترجع pending (إلا لو فيه أحدث منها)،
+    // ولو الجلسة اتقفلت (القفل ضاع) تتشال لـ onLost. في الحالتين مبتضيعش بصمت
+    const keep = () => {
+      const cur = sessRef.current;
+      if (cur && cur.user.id === s0.user.id) { if (!pending.current) pending.current = d; }
+      else orphan.current = { userId: s0.user.id, d };     // الطابور بالترتيب، فالأحدث بيكتب فوق الأقدم
+    };
     chain.current = chain.current.then(async () => {
       const s = sessRef.current;
-      if (!s || s.user.id !== s0.user.id || !holds(s.user.id)) return false;   // مبنكتبش من غير الحساب وقفله
+      // الملكية بتتفحص تاني جوه الـ transaction نفسها (token في IndexedDB)، مش هنا بس
+      const guard = s && s.user.id === s0.user.id ? ownerGuard(s.user.id) : null;
+      if (!guard) { keep(); return false; }
       try {
-        await saveData(s.user, s.key, d);
+        await saveData(s.user, s.key, d, guard);
         if (!pending.current) setSaving('saved');
         return true;
       } catch (e) {
-        if (!pending.current && sessRef.current && sessRef.current.user.id === s.user.id) pending.current = d;
-        setSaving('error');
+        keep();
+        if (sessRef.current) setSaving('error');
         if (e instanceof StaleApp) toast(e.message);
         return false;
       }
@@ -142,7 +152,7 @@ export default function App() {
         unsaved = await holdUnsaved(sessRef.current, pending.current || dataRef.current);
       }
       clearSession();
-      setLocked(reason || unsaved ? { userId: s.user.id, reason: reason || null, unsaved } : null);
+      setLocked(reason || unsaved || !ok ? { userId: s.user.id, reason: reason || null, unsaved, lost: !ok && !unsaved } : null);
       return true;
     })();
     locking.current = run.finally(() => { locking.current = null; });
@@ -155,7 +165,7 @@ export default function App() {
     await chain.current;
     const unsaved = await holdUnsaved(s, pending.current || dataRef.current);
     clearSession();
-    setLocked({ userId: s.user.id, reason: null, unsaved });
+    setLocked({ userId: s.user.id, reason: null, unsaved, lost: !unsaved });
   }, [clearSession]);
 
   // نسخة احتياطية من اللي على الشاشة دلوقتي (فيها التعديلات اللي متحفظتش)، متشفرة بنفس الباسورد
@@ -173,6 +183,7 @@ export default function App() {
     await chain.current;
     sessRef.current = null;
     if (held.current && held.current.userId === s.user.id) held.current = null;
+    orphan.current = null;
     await deleteUser(s.user);
     clearSession();
   }, [clearSession]);
@@ -180,12 +191,19 @@ export default function App() {
   // تاب تاني عايز يفتح نفس الحساب: نحفظ ونقفل ونسيبله الحساب
   useEffect(() => { onReleaseRequest(() => lock('other-tab').then(() => toast('اتقفل هنا عشان الحساب اتفتح في مكان تاني'))); }, [lock]);
   // التاب ده كان متجمّد والتاب الجديد أخد الحساب بالعافية: نقفل من غير ما نحفظ
-  // مبنكتبش (التاب التاني بقى صاحب الحساب)، بس أي تعديل مستني بيتحفظ متشفر في الذاكرة بدل ما يضيع
+  // مبنكتبش (التاب التاني بقى صاحب الحساب). بنقفل فوراً، وبعدين نستنى أي حفظ كان شغال يخلص
+  // (يا اتكتب قبل ما التاب التاني ياخد الحساب، يا اترفض بالـ fencing ويتشال في orphan).
+  // أحدث تعديل متكتبش (pending، وإلا آخر واحد اترفض) بيتحفظ متشفر في الذاكرة بدل ما يضيع
   useEffect(() => { onLost(async () => {
-    const s = sessRef.current, d = pending.current;
+    const s = sessRef.current, d0 = pending.current;
     clearSession();
+    // شاشة الدخول بتختار الحساب وقت ما تظهر، فالسبب لازم يتحط دلوقتي، والتفاصيل بتتحدّث بعد الحفظ
+    if (s) setLocked({ userId: s.user.id, reason: 'other-tab' });
+    await chain.current;
+    const o = orphan.current; orphan.current = null;
+    const d = d0 || (s && o && o.userId === s.user.id ? o.d : null);
     const unsaved = await holdUnsaved(s, d);
-    setLocked(s ? { userId: s.user.id, reason: 'other-tab', unsaved } : null);
+    setLocked(s ? { userId: s.user.id, reason: 'other-tab', unsaved, lost: !!d && !unsaved } : null);
     toast('اتقفل هنا عشان الحساب اتفتح في مكان تاني');
   }); }, [clearSession]);
 

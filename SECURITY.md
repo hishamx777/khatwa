@@ -49,7 +49,7 @@ GitHub Pages ignores this. On Cloudflare Pages or Netlify, a `_headers` file lik
 ## Dependencies and build
 
 - Runtime dependencies: `react`, `react-dom`, `idb-keyval`. Everything else is a dev or build tool.
-- CI (`.github/workflows/deploy.yml`) runs `npm ci --ignore-scripts`, `npm audit --audit-level=moderate`, the tests, and the production build on every push and pull request. It deploys only from `main`, and only if all of those pass.
+- CI (`.github/workflows/ci.yml`) runs `npm ci --ignore-scripts`, `npm audit --audit-level=moderate`, the tests, lint (if a script exists), and the production build on every push and pull request. Deployment (`.github/workflows/deploy.yml`) runs on `main` only, repeats the audit, tests and build, and publishes only if all of them pass.
 - Actions are pinned to full commit SHAs. Workflow permissions are read-only by default, and only the deploy job gets `pages: write` and `id-token: write`. No secrets are used.
 - Dependabot opens weekly update PRs for npm and monthly PRs for Actions. **Update policy:** merge patch and minor updates once CI is green. Read the changelog for major updates and run the full manual checklist (`RELEASE-CHECKLIST.md`) first. Never run `npm audit fix --force` blindly.
 
